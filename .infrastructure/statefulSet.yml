@@ -33,6 +33,8 @@ spec:
             secretKeyRef:
               name: mysql-secrets
               key: MYSQL_PASSWORD
+        - name: MYSQL_DATABASE
+          value: app_db
         ports:
         - name: mysql
           containerPort: 3306
@@ -52,15 +54,15 @@ spec:
         livenessProbe:
           exec:
             command: ["mysqladmin", "ping"]
-            initialDelaySeconds: 30
-            periodSeconds: 10
-            timeoutSeconds: 5
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
         readinessProbe:
           exec:
             command: ["mysqladmin", "ping"]
-            initialDelaySeconds: 5
-            periodSeconds: 2
-            timeoutSeconds: 1
+          initialDelaySeconds: 5
+          periodSeconds: 2
+          timeoutSeconds: 1
       volumes:
       - name: mysql-config
         configMap:
