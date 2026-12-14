@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: mysql
-  namespace: todoapp
+  namespace: mysql
 spec:
   selector:
     matchLabels:
@@ -41,7 +41,7 @@ spec:
           mountPath: /var/lib/mysql
           subPath: mysql
         - name: mysql-config
-          mountPath: /docker-entrypoint-initidb.d
+          mountPath: /docker-entrypoint-initdb.d
         resources:
           requests:
             cpu: 500m

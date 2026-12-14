@@ -1,6 +1,6 @@
 # Validation Instructions
 
-This document describes how to verify that the TodoApp and MySQL are running correctly, that the application can connect to the MySQL database, and that ConfigMap and Secret resources are configured correctly.
+This document describes how to verify that the TodoApp and MySQL are running correctly in their respective namespaces, that the application can connect to the MySQL database, and that ConfigMap and Secret resources are configured correctly.
 
 ## 1. Verify that the application is running
 
@@ -15,7 +15,7 @@ Expected result:
 - `READY` should show the desired number of replicas available.
 - `AVAILABLE` should match the desired number of replicas.
 
-Check the Pods:
+Check the application Pods:
 
 ```bash
 kubectl get pods -n todoapp
@@ -25,7 +25,6 @@ Expected result:
 
 - TodoApp Pods should have status `Running`.
 - The `READY` column should show `1/1` for each application Pod.
-- MySQL Pods should have status `Running` and be Ready.
 
 Check the application logs:
 
@@ -52,7 +51,7 @@ Expected result: HTTP 200 OK.
 Check the StatefulSet:
 
 ```bash
-kubectl get statefulset mysql -n todoapp
+kubectl get statefulset mysql -n mysql
 ```
 
 Expected result:
@@ -63,7 +62,7 @@ Expected result:
 Check the MySQL Pods:
 
 ```bash
-kubectl get pods -l app=mysql -n todoapp
+kubectl get pods -l app=mysql -n mysql
 ```
 
 Expected result:
@@ -74,7 +73,7 @@ Expected result:
 Check the MySQL logs:
 
 ```bash
-kubectl logs mysql-0 -n todoapp
+kubectl logs mysql-0 -n mysql
 ```
 
 Expected result: MySQL should complete initialization and report that it is ready for connections.
@@ -82,7 +81,7 @@ Expected result: MySQL should complete initialization and report that it is read
 Verify that the MySQL Service exists:
 
 ```bash
-kubectl get service mysql -n todoapp
+kubectl get service mysql -n mysql
 ```
 
 The Service should be headless (`CLUSTER-IP` should show `None`).
@@ -92,13 +91,13 @@ The Service should be headless (`CLUSTER-IP` should show `None`).
 Check that the MySQL Secret exists:
 
 ```bash
-kubectl get secret mysql-secrets -n todoapp
+kubectl get secret mysql-secrets -n mysql
 ```
 
 Inspect its keys without displaying their values:
 
 ```bash
-kubectl describe secret mysql-secrets -n todoapp
+kubectl describe secret mysql-secrets -n mysql
 ```
 
 Expected keys:
@@ -110,7 +109,7 @@ Expected keys:
 Verify that the MySQL Pod references the Secret:
 
 ```bash
-kubectl describe pod mysql-0 -n todoapp
+kubectl describe pod mysql-0 -n mysql
 ```
 
 Inspect the environment variable references in the output. The MySQL container should obtain its credentials from `mysql-secrets`.
@@ -177,22 +176,29 @@ OK: HOST is configured
 
 The application should connect to the MySQL StatefulSet Pod `mysql-0` through its stable DNS name.
 
-For a StatefulSet named `mysql`, using a headless Service named `mysql` in the `todoapp` namespace, the expected hostname is:
+For a StatefulSet named `mysql`, using a headless Service named `mysql` in the `mysql` namespace, the expected hostname is:
 
 ```text
-mysql-0.mysql.todoapp.svc.cluster.local
+mysql-0.mysql.mysql.svc.cluster.local
 ```
+
+The hostname consists of:
+
+- `mysql-0`: StatefulSet Pod name.
+- `mysql`: Headless Service name.
+- `mysql`: Kubernetes namespace.
+- `svc.cluster.local`: Kubernetes Service DNS suffix.
 
 Run a DNS lookup from the application Pod:
 
 ```bash
-kubectl exec deployment/todoapp -n todoapp -- getent hosts mysql-0.mysql.todoapp.svc.cluster.local
+kubectl exec deployment/todoapp -n todoapp -- getent hosts mysql-0.mysql.mysql.svc.cluster.local
 ```
 
 If `getent` is unavailable in the application image, use a temporary BusyBox Pod:
 
 ```bash
-kubectl run dns-test -n todoapp --image=busybox:1.36 --restart=Never --rm -it -- nslookup mysql-0.mysql.todoapp.svc.cluster.local
+kubectl run dns-test -n todoapp --image=busybox:1.36 --restart=Never --rm -it -- nslookup mysql-0.mysql.mysql.svc.cluster.local
 ```
 
 Expected result: The hostname should resolve to the IP address of the `mysql-0` Pod.
@@ -202,7 +208,7 @@ Expected result: The hostname should resolve to the IP address of the `mysql-0` 
 First, verify that MySQL is accepting connections:
 
 ```bash
-kubectl exec mysql-0 -n todoapp -- mysqladmin ping -h 127.0.0.1 -u root -p
+kubectl exec mysql-0 -n mysql -- mysqladmin ping -h 127.0.0.1 -u root -p
 ```
 
 Enter the MySQL root password when prompted.
@@ -231,21 +237,26 @@ If the application provides an endpoint that checks database connectivity, test 
 
 ## 7. Verify persistent storage
 
-Check the PersistentVolumeClaims:
+Check the MySQL PersistentVolumeClaims:
 
 ```bash
-kubectl get pvc -n todoapp
+kubectl get pvc -n mysql
 ```
 
 Expected result:
 
 - MySQL PVCs should have status `Bound`.
-- The application PVC should have status `Bound`, if required by the Deployment.
+
+If the TodoApp also uses persistent storage, check its PVCs separately:
+
+```bash
+kubectl get pvc -n todoapp
+```
 
 Inspect the MySQL Pod volumes:
 
 ```bash
-kubectl describe pod mysql-0 -n todoapp
+kubectl describe pod mysql-0 -n mysql
 ```
 
 Expected result:
@@ -253,7 +264,47 @@ Expected result:
 - The MySQL data directory `/var/lib/mysql` should be backed by a PersistentVolumeClaim.
 - The PVC should be mounted successfully.
 
-## 8. Verify ConfigMap data is mounted as files
+## 8. Verify MySQL initialization script ConfigMap
+
+Check that the MySQL ConfigMap exists:
+
+```bash
+kubectl get configmap mysql-config -n mysql
+```
+
+Inspect its contents:
+
+```bash
+kubectl describe configmap mysql-config -n mysql
+```
+
+Expected result:
+
+- The ConfigMap should contain the `init.sql` key.
+
+Verify that the initialization script is mounted inside the MySQL container:
+
+```bash
+kubectl exec mysql-0 -n mysql -- ls -la /docker-entrypoint-initdb.d
+```
+
+Expected result:
+
+```text
+init.sql
+```
+
+Inspect the mounted SQL script:
+
+```bash
+kubectl exec mysql-0 -n mysql -- cat /docker-entrypoint-initdb.d/init.sql
+```
+
+The file should contain the expected SQL initialization statements.
+
+**Important:** The official MySQL image executes initialization scripts from `/docker-entrypoint-initdb.d` when initializing an empty database directory. If the persistent data directory has already been initialized, mounting a new script does not automatically execute it again.
+
+## 9. Verify TodoApp ConfigMap data is mounted as files
 
 Check that the ConfigMap exists:
 
@@ -315,7 +366,7 @@ kubectl exec deployment/todoapp -n todoapp -- sh -c 'touch /app/configs/test-fil
 
 Expected result: The operation should fail because the ConfigMap volume is read-only.
 
-## 9. Verify Secret data is mounted as files
+## 10. Verify application Secret data is mounted as files
 
 Inspect the mounted Secret files:
 

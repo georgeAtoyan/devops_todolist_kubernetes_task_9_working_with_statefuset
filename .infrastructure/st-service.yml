@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: mysql
-  namespace: todoapp
+  namespace: mysql
 spec:
   selector:
     app: mysql
